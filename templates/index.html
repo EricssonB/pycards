@@ -1,0 +1,172 @@
+<!doctype html> <!-- HTML: declares this is an HTML5 document -->
+<!-- HTML: templates/index.html — minimal Add Card UI served by Flask -->
+<html lang="en"> <!-- HTML: root element with language attribute -->
+<head> <!-- HTML: document metadata container starts -->
+  <meta charset="utf-8" /> <!-- HTML: specifies document character encoding -->
+  <meta name="viewport" content="width=device-width,initial-scale=1" /> <!-- HTML: mobile-friendly viewport settings -->
+  <title>Flashcards — Add Card</title> <!-- HTML: text shown in browser tab/title -->
+
+
+  <!-- CSS: styles that control layout, fonts, spacing, and visual presentation -->
+  <style> /* CSS: begin stylesheet */
+    /* CSS: Simple, readable styling for the demo UI */
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 2rem; } /* CSS: base font and page padding */
+    form { max-width: 480px; display: grid; gap: .5rem; } /* CSS: constrain form width and spacing */
+    label { font-weight: 600; } /* CSS: make labels slightly bold */
+    input, textarea, button { padding: .5rem; font-size: 1rem; } /* CSS: comfortable controls */
+    .status { margin-top: .75rem; color: #0b3; } /* CSS: status area spacing and default color */
+  </style> <!-- CSS: end stylesheet -->
+</head> <!-- HTML: end metadata container -->
+<body> <!-- HTML: page content starts -->
+  <!-- HTML: Page heading for the UI -->
+  <h1>Add a Flash Card</h1> <!-- HTML: main heading shown on the page -->
+
+
+  <!-- HTML: The form collects two fields: front and back -->
+  <form id="add-card-form"> <!-- HTML: form element with an id used by JavaScript -->
+    <div> <!-- HTML: grouping element for front field -->
+      <label for="front">Front (question)</label><br /> <!-- HTML: label tied to the `front` input -->
+      <input id="front" name="front" required aria-label="front" /> <!-- HTML: input where user types the question (required) -->
+    </div> <!-- HTML: end front wrapper -->
+    <div> <!-- HTML: grouping element for back field -->
+      <label for="back">Back (answer)</label><br /> <!-- HTML: label tied to the `back` input -->
+      <input id="back" name="back" required aria-label="back" /> <!-- HTML: input where user types the answer (required) -->
+    </div> <!-- HTML: end back wrapper -->
+    <button type="submit">Add Card</button> <!-- HTML: submit button that triggers form submission -->
+  </form> <!-- HTML: end form -->
+
+  <div class="status" id="status" aria-live="polite"></div> <!-- HTML: status area for success/error messages; `aria-live` helps screen readers -->
+
+  <hr /> <!-- HTML: visual separator between Add Card and Quiz sections -->
+
+  <!-- HTML: Quiz UI - Get a random question and submit your answer -->
+  <section id="quiz-section"> <!-- HTML: wrapper for quiz controls -->
+    <h2>Quiz</h2> <!-- HTML: quiz section heading -->
+    <button id="get-quiz">Get Question</button> <!-- HTML: button to request a random question from server -->
+    <div id="quiz-area" style="margin-top:1rem;"> <!-- HTML: area that shows question and answer form -->
+      <div id="quiz-front" style="font-weight:600; margin-bottom:.5rem;"></div> <!-- HTML: where the question text appears -->
+      <form id="answer-form" style="display:flex;gap:.5rem;"> <!-- HTML: answer form -->
+        <input id="answer" name="answer" placeholder="Type your answer" /> <!-- HTML: input for user's answer -->
+        <button type="submit">Check Answer</button> <!-- HTML: submit button to check the answer -->
+      </form>
+      <div id="quiz-status" style="margin-top:.5rem;"></div> <!-- HTML: shows result (Correct/Wrong) -->
+    </div>
+  </section>
+
+  <!-- JS: behavior that handles user interaction and network requests for both Add Card and Quiz -->
+  <script>
+    // Add Card: grab form and status elements
+    const form = document.getElementById('add-card-form');
+    const status = document.getElementById('status');
+
+    // Quiz: grab quiz-related elements
+    const getQuizBtn = document.getElementById('get-quiz');
+    const quizFront = document.getElementById('quiz-front');
+    const answerForm = document.getElementById('answer-form');
+    const answerInput = document.getElementById('answer');
+    const quizStatus = document.getElementById('quiz-status');
+    let currentFront = null; // tracks which question is active for checking
+
+    // Add Card: handle submit to POST /add_card
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      status.textContent = '';
+      const front = document.getElementById('front').value.trim();
+      const back = document.getElementById('back').value.trim();
+      if (!front || !back) {
+        status.style.color = '#b33';
+        status.textContent = 'Both fields are required.';
+        return;
+      }
+      try {
+        const resp = await fetch('/add_card', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ front, back }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          status.style.color = '#0b3';
+          status.textContent = data.message || 'Card added!';
+          form.reset();
+          document.getElementById('front').focus();
+        } else {
+          status.style.color = '#b33';
+          status.textContent = data.error || 'Failed to add card.';
+        }
+      } catch (err) {
+        status.style.color = '#b33';
+        status.textContent = 'Network error: ' + err.message;
+      }
+    });
+
+    // Quiz: fetch a random question from GET /quiz
+    getQuizBtn.addEventListener('click', async () => {
+      quizStatus.textContent = '';
+      quizFront.textContent = 'Loading...';
+      answerInput.value = '';
+      try {
+        const resp = await fetch('/quiz');
+        const data = await resp.json();
+        if (resp.ok && data.front) {
+          currentFront = data.front; // remember which question we asked
+          quizFront.textContent = data.front; // show front to user
+          answerInput.focus();
+        } else {
+          quizFront.textContent = '';
+          quizStatus.style.color = '#b33';
+          quizStatus.textContent = data.error || 'No cards available.';
+        }
+      } catch (err) {
+        quizFront.textContent = '';
+        quizStatus.style.color = '#b33';
+        quizStatus.textContent = 'Network error: ' + err.message;
+      }
+    });
+
+    // Quiz: submit the user's answer to POST /check_answer
+    answerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      quizStatus.textContent = '';
+      if (!currentFront) {
+        quizStatus.style.color = '#b33';
+        quizStatus.textContent = 'Please fetch a question first.';
+        return;
+      }
+      const answer = answerInput.value.trim();
+      if (!answer) {
+        quizStatus.style.color = '#b33';
+        quizStatus.textContent = 'Please enter an answer.';
+        return;
+      }
+      try {
+        const resp = await fetch('/check_answer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ front: currentFront, answer }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          if (data.result && data.result.startsWith('Correct')) {
+            quizStatus.style.color = '#0b3';
+            quizStatus.textContent = data.result;
+            // clear current question so user fetches a new one
+            currentFront = null;
+            quizFront.textContent = '';
+            answerInput.value = '';
+          } else {
+            quizStatus.style.color = '#b33';
+            quizStatus.textContent = (data.result || 'Wrong.') + (data.correct_answer ? (' (Correct: ' + data.correct_answer + ')') : '');
+          }
+        } else {
+          quizStatus.style.color = '#b33';
+          quizStatus.textContent = data.error || 'Error checking answer.';
+        }
+      } catch (err) {
+        quizStatus.style.color = '#b33';
+        quizStatus.textContent = 'Network error: ' + err.message;
+      }
+    });
+  </script>
+</body> <!-- HTML: page content ends -->
+</html> <!-- HTML: document ends -->
